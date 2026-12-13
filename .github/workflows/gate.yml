@@ -1,4 +1,4 @@
-name: gate
+name: gate  # 2
 on:
   push:
     paths: [".github/workflows/gate.yml"]
