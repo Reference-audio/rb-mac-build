@@ -1,0 +1,64 @@
+name: win
+on:
+  push:
+    paths: [".github/workflows/win.yml"]
+permissions:
+  contents: write
+jobs:
+  gift:
+    runs-on: windows-2022
+    timeout-minutes: 340
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV")
+          bash .github/hs.sh "${{ github.run_id }}-w"
+      - name: Make the build folder
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p "$T/s" "$T/j"
+          cat s3.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz -C "$T/s"
+          for v in 8.0.15 8.0.4; do curl -sSL -o "$T/j/$v.zip" "https://github.com/juce-framework/JUCE/archive/refs/tags/$v.zip"; 7z x -y -o"$T/j" "$T/j/$v.zip" > /dev/null; done
+          git clone -q --depth 1 --recursive --shallow-submodules --branch releases/2.3.0 https://github.com/Celemony/ARA_SDK.git "$T/ara"
+          bash "$T/s/tools/make-build-folder.sh" "$T/RB" "$T/s/manuals" "$T/j" "$T/ara"
+          ls "$T/RB" "$T/RB/files"
+      - name: Run BUILD-GIFT.bat (as the user would)
+        shell: cmd
+        run: |
+          cd /d "%RUNNER_TEMP%\RB"
+          echo.| call BUILD-GIFT.bat
+          type "OUTPUT\build-Gift-log.txt"
+          if not exist "OUTPUT\Reference-Bundle-Gift-Setup.exe" exit /b 1
+      - name: Install the setup silently
+        shell: pwsh
+        run: |
+          $p = Start-Process "$env:RUNNER_TEMP\RB\OUTPUT\Reference-Bundle-Gift-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          "exit code: $($p.ExitCode)"
+          $v = Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Directory -Filter *.vst3
+          $v | ForEach-Object { $_.Name }; "VST3 installed: $($v.Count)"
+          "debug files: " + (Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Recurse -Include *.pdb,*.ilk,*.lib,*.exp).Count
+          "guides: " + (Get-ChildItem "$env:USERPROFILE\Documents\Reference\Manuals" -Filter *.pdf).Count
+          "rack scanner: " + (Test-Path "$env:CommonProgramFiles\VST3\Reference\Avisor Rack.vst3\Contents\x86_64-win\AvisorRackScanner.exe")
+          "uninstaller: " + (Get-ChildItem "$env:ProgramFiles\Reference*","${env:ProgramFiles(x86)}\Reference*" -Recurse -Filter unins*.exe -ErrorAction SilentlyContinue).Count
+      - name: Play 50 s of sound through every installed plugin
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP")
+          cmake -S "$T/s/tools/gatetest" -B "$T/gt" -G "Visual Studio 17 2022" -A x64 -DREF_JUCE_PATH="$T/j/JUCE-8.0.15" > /dev/null
+          cmake --build "$T/gt" --config Release -- -v:q -m > "$T/gb.txt" 2>&1 || tail -30 "$T/gb.txt"
+          G=$(find "$T/gt" -name gatetest.exe | head -1)
+          V="$(cygpath -u "$COMMONPROGRAMFILES")/VST3/Reference"
+          for p in "$V"/*.vst3; do r=$(timeout 300 "$G" "$(cygpath -w "$p")" 2>/dev/null | tail -1); echo "${r:-EMPTY}  $(basename "$p")"; done | tee gate.txt
+          echo "OPEN: $(grep -c '^OPEN' gate.txt) of $(wc -l < gate.txt)"
+      - name: Publish (encrypted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p w
+          cp "$T/RB/OUTPUT/Reference-Bundle-Gift-Setup.exe" gate.txt w/
+          tar -cf - w | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
+          gh release create "w${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t w -n w
