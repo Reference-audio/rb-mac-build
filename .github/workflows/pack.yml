@@ -28,7 +28,7 @@ jobs:
           cat in/status.txt; rm -f in/status.txt
           echo "VST3: $(ls -d in/*.vst3 | wc -l)  AU: $(ls -d in/*.component | wc -l)"
           bash "$RUNNER_TEMP/s/tools/package-mac.sh" in "$RUNNER_TEMP/s/manuals/gift" Reference-Bundle-Gift-Mac.pkg Gift > /dev/null
-          pkgutil --expand Reference-Bundle-Gift-Mac.pkg x && pkgutil --payload-files x/plugins.pkg | grep -cE '\.vst3$|\.component$|\.pdf$'
+          pkgutil --expand Reference-Bundle-Gift-Mac.pkg x && lsbom -s x/plugins.pkg/Bom | grep -cE '\.vst3$|\.component$|\.pdf$'; ls -la Reference-Bundle-Gift-Mac.pkg
       - name: Installer screenshots
         continue-on-error: true
         run: |
