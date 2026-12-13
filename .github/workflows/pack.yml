@@ -1,6 +1,8 @@
 name: pack
 on:
   workflow_dispatch:
+  push:
+    paths: [".github/workflows/pack.yml"]
 permissions:
   contents: write
   actions: read
