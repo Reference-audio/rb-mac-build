@@ -1,0 +1,40 @@
+name: verify
+on:
+  push:
+    paths: [".github/workflows/verify.yml"]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/hs.sh "${{ github.run_id }}-v"
+      - name: Get the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download r49119549338 -R "${{ github.repository }}" -D rel
+          cat rel/r.enc.* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -x
+          ls -la Reference-Bundle-Gift-Mac.pkg
+      - name: Install like a user would
+        run: |
+          pkgutil --check-signature Reference-Bundle-Gift-Mac.pkg || true
+          sudo installer -pkg Reference-Bundle-Gift-Mac.pkg -target / -verbose 2>&1 | tail -15
+          echo "== VST3"; ls "/Library/Audio/Plug-Ins/VST3/Reference" | tee v.txt; echo "count $(grep -c vst3 v.txt)"
+          echo "== AU"; ls /Library/Audio/Plug-Ins/Components | grep -iE 'reference|avisor' | tee a.txt; echo "count $(wc -l < a.txt)"
+          echo "== Manuals"; ls "/Library/Application Support/Reference/Manuals" | wc -l; ls ~/Documents/Reference/Manuals 2>/dev/null | wc -l
+          echo "== signatures"; for b in /Library/Audio/Plug-Ins/VST3/Reference/*.vst3 /Library/Audio/Plug-Ins/Components/*.component; do codesign --verify --deep "$b" 2>/dev/null && echo "ok   $(basename "$b")" || echo "BAD  $(basename "$b")"; done
+          echo "== arch"; for b in /Library/Audio/Plug-Ins/VST3/Reference/*.vst3; do lipo -archs "$b"/Contents/MacOS/* 2>/dev/null | sed "s|^|$(basename "$b"): |"; done
+      - name: Load every Audio Unit (auval)
+        run: |
+          killall -9 AudioComponentRegistrar 2>/dev/null || true; sleep 3
+          auval -a 2>&1 | grep -iE 'refr|refe|Reference|Avisor' | tee list.txt
+          pass=0; fail=0
+          while read -r t s m rest; do
+            if auval -v $t $s $m > "au-$s.txt" 2>&1 && grep -q "AU VALIDATION SUCCEEDED" "au-$s.txt"; then echo "PASS $t $s $m $rest"; pass=$((pass+1)); else echo "FAIL $t $s $m $rest"; tail -5 "au-$s.txt"; fail=$((fail+1)); fi
+          done < <(grep -E '^[a-z]{4} [A-Za-z0-9]{4} [A-Za-z0-9]{4}' list.txt)
+          echo "AU passed: $pass  failed: $fail"
