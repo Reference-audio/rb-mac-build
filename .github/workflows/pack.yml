@@ -1,0 +1,50 @@
+name: pack
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/hs.sh "${{ github.run_id }}-p"
+      - uses: actions/download-artifact@v4
+        with:
+          path: arts
+          run-id: 49113600474
+          github-token: ${{ github.token }}
+      - name: Package
+        run: |
+          mkdir -p "$RUNNER_TEMP/s" in && cat src.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz -C "$RUNNER_TEMP/s"
+          for f in arts/*/p.enc; do d=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in "$f" | tar -xz -C "$d"; cp -R "$d"/out/* in/; done
+          sed -i '' 's|-c "Set :$i:BundleIsRelocatable false" "$W/comp.plist"|-c "Add :$i:BundleIsRelocatable bool false" "$W/comp.plist" \|\| /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" "$W/comp.plist"|' "$RUNNER_TEMP/s/tools/package-mac.sh"
+          cat in/status.txt; rm -f in/status.txt
+          echo "VST3: $(ls -d in/*.vst3 | wc -l)  AU: $(ls -d in/*.component | wc -l)"
+          bash "$RUNNER_TEMP/s/tools/package-mac.sh" in "$RUNNER_TEMP/s/manuals/gift" Reference-Bundle-Gift-Mac.pkg Gift > /dev/null
+          pkgutil --expand Reference-Bundle-Gift-Mac.pkg x && pkgutil --payload-files x/plugins.pkg | grep -cE '\.vst3$|\.component$|\.pdf$'
+      - name: Installer screenshots
+        continue-on-error: true
+        run: |
+          mkdir -p shots
+          for mode in light dark; do
+            if [ $mode = dark ]; then osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true; fi
+            open Reference-Bundle-Gift-Mac.pkg; sleep 15
+            screencapture -x shots/$mode-1.png
+            osascript -e 'tell application "Installer" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke return' || true; sleep 5
+            screencapture -x shots/$mode-2.png
+            osascript -e 'tell application "System Events" to keystroke return' || true; sleep 5
+            screencapture -x shots/$mode-3.png
+            killall Installer || true; sleep 3
+          done
+      - name: Publish (encrypted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -cf - Reference-Bundle-Gift-Mac.pkg shots | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
+          split -b 1900m r.enc r.enc.
+          gh release create "r${{ github.run_id }}" r.enc.* -R "${{ github.repository }}" -t r -n r
