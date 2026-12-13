@@ -1,4 +1,4 @@
-name: pack  # 2
+name: pack  # 3
 on:
   workflow_dispatch:
   push:
@@ -25,6 +25,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/s" in && cat src.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz -C "$RUNNER_TEMP/s"
           for f in arts/*/p.enc; do d=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in "$f" | tar -xz -C "$d"; cp -R "$d"/out/* in/; done
           sed -i '' 's|-c "Set :$i:BundleIsRelocatable false" "$W/comp.plist"|-c "Add :$i:BundleIsRelocatable bool false" "$W/comp.plist" \|\| /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" "$W/comp.plist"|' "$RUNNER_TEMP/s/tools/package-mac.sh"
+          sips -s dpiWidth 144 -s dpiHeight 144 "$RUNNER_TEMP/s/art/mac-installer-background.png" >/dev/null
           cat in/status.txt; rm -f in/status.txt
           echo "VST3: $(ls -d in/*.vst3 | wc -l)  AU: $(ls -d in/*.component | wc -l)"
           bash "$RUNNER_TEMP/s/tools/package-mac.sh" in "$RUNNER_TEMP/s/manuals/gift" Reference-Bundle-Gift-Mac.pkg Gift > /dev/null
@@ -47,6 +48,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar -cf - Reference-Bundle-Gift-Mac.pkg shots | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
+          COPYFILE_DISABLE=1 tar -cf - Reference-Bundle-Gift-Mac.pkg shots | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
           split -b 1900m r.enc r.enc.
           gh release create "r${{ github.run_id }}" r.enc.* -R "${{ github.repository }}" -t r -n r
