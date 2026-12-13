@@ -1,4 +1,4 @@
-name: sale
+name: sale  # 2
 on:
   push:
     paths: [".github/workflows/sale.yml"]
