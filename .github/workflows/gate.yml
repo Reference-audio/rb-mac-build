@@ -1,4 +1,4 @@
-name: gate  # 2
+name: gate  # 3
 on:
   push:
     paths: [".github/workflows/gate.yml"]
@@ -31,7 +31,7 @@ jobs:
         run: |
           G=$(cat gt.txt); open=0; other=0
           for p in /Library/Audio/Plug-Ins/VST3/Reference/*.vst3; do
-            r=$(timeout 300 "$G" "$p" 2>/dev/null | tail -1)
+            r=$(perl -e 'alarm 300; exec @ARGV' "$G" "$p" 2>"err.txt" | tail -1); [ -z "$r" ] && { r="EMPTY"; tail -3 err.txt; }
             echo "$r  $(basename "$p")"
             case "$r" in OPEN*) open=$((open+1));; *) other=$((other+1));; esac
           done
