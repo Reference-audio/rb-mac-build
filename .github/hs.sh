@@ -9,7 +9,7 @@ for i in 1 2 3 4 5 6 7 8; do
   sleep $((RANDOM % 7 + 2))
 done
 for i in $(seq 1 120); do
-  if gh api "repos/$R/contents/hs/$id.key" --jq .content 2>/dev/null | base64 -d > "$RUNNER_TEMP/k.enc" && [ -s "$RUNNER_TEMP/k.enc" ]; then
+  if gh api "repos/$R/contents/hs/$id.key?ref=$GITHUB_REF_NAME" --jq .content 2>/dev/null | base64 -d > "$RUNNER_TEMP/k.enc" && [ -s "$RUNNER_TEMP/k.enc" ]; then
     K=$(openssl pkeyutl -decrypt -inkey "$RUNNER_TEMP/hs.pem" -pkeyopt rsa_padding_mode:oaep -in "$RUNNER_TEMP/k.enc")
     echo "::add-mask::$K"; echo "K=$K" >> "$GITHUB_ENV"; rm -f "$RUNNER_TEMP/k.enc" "$RUNNER_TEMP/hs.pem"; echo got; exit 0
   fi
