@@ -1,0 +1,38 @@
+name: gate
+on:
+  push:
+    paths: [".github/workflows/gate.yml"]
+permissions:
+  contents: write
+jobs:
+  gate:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/hs.sh "${{ github.run_id }}-g"
+      - name: Install the gift package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download r49119549338 -R "${{ github.repository }}" -D rel
+          cat rel/r.enc.* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -x
+          sudo installer -pkg Reference-Bundle-Gift-Mac.pkg -target / | tail -1
+      - name: Build the test host
+        run: |
+          mkdir -p "$RUNNER_TEMP/s" && cat src.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz -C "$RUNNER_TEMP/s"
+          curl -sSL -o "$RUNNER_TEMP/j.zip" https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.15.zip && unzip -q "$RUNNER_TEMP/j.zip" -d "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/s/tools/gatetest" -B "$RUNNER_TEMP/gt" -G Xcode -DREF_JUCE_PATH="$RUNNER_TEMP/JUCE-8.0.15" > /dev/null
+          cmake --build "$RUNNER_TEMP/gt" --config Release -- -quiet > "$RUNNER_TEMP/b.txt" 2>&1 || { tail -30 "$RUNNER_TEMP/b.txt"; exit 1; }
+          find "$RUNNER_TEMP/gt" -type f -name gatetest -perm -u+x | head -1 > gt.txt; cat gt.txt
+      - name: Play 50 s of sound through every installed plugin
+        run: |
+          G=$(cat gt.txt); open=0; other=0
+          for p in /Library/Audio/Plug-Ins/VST3/Reference/*.vst3; do
+            r=$(timeout 300 "$G" "$p" 2>/dev/null | tail -1)
+            echo "$r  $(basename "$p")"
+            case "$r" in OPEN*) open=$((open+1));; *) other=$((other+1));; esac
+          done
+          echo "OPEN: $open   other: $other"
