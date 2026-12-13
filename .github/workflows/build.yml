@@ -1,0 +1,88 @@
+name: build
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ["ambience2,backvocal,balance,bass", "choir,compressor,delay,eq", "guitar,kickmix,master,multiband", "mixavisor,rider,silk", "space,tape,tune,vocal"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/hs.sh "${{ github.run_id }}-b${{ strategy.job-index }}"
+      - name: Prepare
+        run: |
+          mkdir -p "$RUNNER_TEMP/s" && cat src.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz -C "$RUNNER_TEMP/s"
+          curl -sSL -o "$RUNNER_TEMP/j.zip" https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.15.zip
+          unzip -q "$RUNNER_TEMP/j.zip" -d "$RUNNER_TEMP" && mv "$RUNNER_TEMP/JUCE-8.0.15" "$RUNNER_TEMP/juce"
+          git clone -q --depth 1 --recursive --shallow-submodules --branch releases/2.3.0 https://github.com/Celemony/ARA_SDK.git "$RUNNER_TEMP/ara"
+          brew list ninja >/dev/null 2>&1 || brew install ninja >/dev/null
+      - name: Build
+        env:
+          REF_ARA_PATH: ${{ runner.temp }}/ara
+        run: |
+          bash "$RUNNER_TEMP/s/tools/build-unix.sh" gift "$RUNNER_TEMP/b" "$RUNNER_TEMP/juce" "${{ matrix.group }}" > /dev/null 2>&1 || true
+          cat "$RUNNER_TEMP/b/status.txt"
+      - name: Pack
+        if: always()
+        run: |
+          mkdir -p out
+          find "$RUNNER_TEMP/b" -path '*_artefacts/Release/*' \( -name '*.vst3' -o -name '*.component' \) -prune -exec cp -R {} out/ \;
+          find "$RUNNER_TEMP/b" -name AvisorRackScanner -type f -perm -u+x -exec cp {} out/ \; || true
+          cp "$RUNNER_TEMP/b/status.txt" out/
+          tar -czf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out p.enc
+          ! grep -v ' OK$' out/status.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p-${{ strategy.job-index }}
+          path: p.enc
+          retention-days: 1
+  package:
+    needs: build
+    if: always()
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/hs.sh "${{ github.run_id }}-p"
+      - uses: actions/download-artifact@v4
+        with:
+          path: arts
+      - name: Package
+        run: |
+          mkdir -p "$RUNNER_TEMP/s" in && cat src.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz -C "$RUNNER_TEMP/s"
+          for f in arts/*/p.enc; do d=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in "$f" | tar -xz -C "$d"; cp -R "$d"/out/* in/; done
+          cat in/status.txt; rm -f in/status.txt
+          echo "VST3: $(ls -d in/*.vst3 | wc -l)  AU: $(ls -d in/*.component | wc -l)"
+          bash "$RUNNER_TEMP/s/tools/package-mac.sh" in "$RUNNER_TEMP/s/manuals/gift" Reference-Bundle-Gift-Mac.pkg Gift > /dev/null
+          pkgutil --expand Reference-Bundle-Gift-Mac.pkg x && pkgutil --payload-files x/plugins.pkg | grep -cE '\.vst3$|\.component$|\.pdf$'
+      - name: Installer screenshots
+        continue-on-error: true
+        run: |
+          mkdir -p shots
+          for mode in light dark; do
+            if [ $mode = dark ]; then osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true; fi
+            open Reference-Bundle-Gift-Mac.pkg; sleep 15
+            screencapture -x shots/$mode-1.png
+            osascript -e 'tell application "Installer" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke return' || true; sleep 5
+            screencapture -x shots/$mode-2.png
+            osascript -e 'tell application "System Events" to keystroke return' || true; sleep 5
+            screencapture -x shots/$mode-3.png
+            killall Installer || true; sleep 3
+          done
+      - name: Publish (encrypted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -cf - Reference-Bundle-Gift-Mac.pkg shots | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
+          split -b 1900m r.enc r.enc.
+          gh release create "r${{ github.run_id }}" r.enc.* -R "${{ github.repository }}" -t r -n r
