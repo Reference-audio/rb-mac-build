@@ -1,7 +1,7 @@
 name: eq
 on:
   push:
-    paths: [".github/workflows/eq.yml", "eq.enc"]
+    paths: [".github/workflows/eq.yml", "eq.enc", ".github/hs.sh"]
 permissions:
   contents: write
 jobs:
