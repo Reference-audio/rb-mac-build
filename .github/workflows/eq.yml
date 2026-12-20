@@ -36,7 +36,7 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress | Out-Null
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/Qp" "/DAppVersion=2.2.0" Installer\ReferenceEQ.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/Qp" "/DAppVersion=2.2.1" Installer\ReferenceEQ.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem Release
       - name: Install like a customer and check
