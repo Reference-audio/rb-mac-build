@@ -36,7 +36,7 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress | Out-Null
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/Qp" "/DAppVersion=1.12.0" Installer\ReferenceEQ.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/Qp" "/DAppVersion=2.0.0" Installer\ReferenceEQ.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem Release
       - name: Install like a customer and check
@@ -44,7 +44,7 @@ jobs:
         run: |
           $p = Start-Process (Get-ChildItem s\Release\*.exe)[0].FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
           "exit code: $($p.ExitCode)"
-          $d = "$env:CommonProgramFiles\VST3\Reference EQ.vst3"
+          $d = "$env:CommonProgramFiles\VST3\Reference EQ 2.vst3"
           "installed: " + (Test-Path $d)
           Get-ChildItem $d -Recurse | ForEach-Object { $_.FullName.Replace($d,'') }
           "licensemaker files: " + (Get-ChildItem "$env:CommonProgramFiles\VST3","$env:ProgramFiles","${env:ProgramFiles(x86)}" -Recurse -Filter *LicenseMaker* -ErrorAction SilentlyContinue).Count
@@ -81,7 +81,7 @@ jobs:
         working-directory: s
         run: |
           sudo installer -pkg Release/*.pkg -target /
-          N="Reference EQ"
+          N="Reference EQ 2"
           ls -d "/Library/Audio/Plug-Ins/VST3/$N.vst3" "/Library/Audio/Plug-Ins/Components/$N.component"
           lipo -archs "/Library/Audio/Plug-Ins/VST3/$N.vst3/Contents/MacOS/$N"
           codesign --verify --deep "/Library/Audio/Plug-Ins/VST3/$N.vst3" && echo sign-ok
