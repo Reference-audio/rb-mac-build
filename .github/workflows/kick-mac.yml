@@ -1,6 +1,9 @@
 name: kick-mac
 on:
   workflow_dispatch:
+  push:
+    branches: [ claude/project-thread-esh7av ]
+    paths: [ kick.enc, .github/workflows/kick-mac.yml ]
 permissions:
   contents: write
 jobs:
