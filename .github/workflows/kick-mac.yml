@@ -1,0 +1,47 @@
+name: kick-mac
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/kick-hs.sh "${{ github.run_id }}-km"
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/s" && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in kick.enc | tar -xz -C "$RUNNER_TEMP/s"
+          cd "$RUNNER_TEMP/s"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 -DREF_BUILD_LICENSEMAKER=OFF > "$RUNNER_TEMP/log.txt" 2>&1 && echo configured
+          cmake --build build --config Release --target ReferenceKick_VST3 ReferenceKick_AU ReferenceKick_Standalone --parallel 4 >> "$RUNNER_TEMP/log.txt" 2>&1 && echo built || { grep -E "error" "$RUNNER_TEMP/log.txt" | sed 's#/.*/s/##' | head -20; exit 1; }
+          bash Installer/mac/build-pkg.sh > /dev/null 2>&1 && ls Release
+      - name: Test - install like a customer
+        run: |
+          cd "$RUNNER_TEMP/s"
+          sudo installer -pkg Release/*.pkg -target / > /dev/null
+          N="Reference Kick 2"
+          ls -d "/Applications/$N.app" "/Library/Audio/Plug-Ins/VST3/$N.vst3" "/Library/Audio/Plug-Ins/Components/$N.component"
+          lipo -archs "/Library/Audio/Plug-Ins/VST3/$N.vst3/Contents/MacOS/$N"
+          codesign --verify --deep "/Library/Audio/Plug-Ins/VST3/$N.vst3" && codesign --verify --deep "/Library/Audio/Plug-Ins/Components/$N.component" && echo signed
+      - name: Test - Audio Unit validator
+        run: |
+          killall -9 AudioComponentRegistrar >/dev/null 2>&1 || true
+          sleep 5
+          auval -v aumu RfKk Mycm | tail -5
+      - name: Test - pluginval on the VST3
+        run: |
+          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --skip-gui-tests --timeout-ms 120000 --validate "/Library/Audio/Plug-Ins/VST3/Reference Kick 2.vst3" | tail -3
+      - name: Publish (encrypted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/s"
+          tar -cf - Release/*.pkg | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out "$GITHUB_WORKSPACE/k.enc"
+          cd "$GITHUB_WORKSPACE"
+          gh release create "kick${{ github.run_id }}" k.enc -R "${{ github.repository }}" --target "$GITHUB_REF_NAME" -t k -n k
