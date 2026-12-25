@@ -1,0 +1,60 @@
+name: tune
+on:
+  push:
+    paths: [".github/workflows/tune.yml"]
+permissions:
+  contents: write
+jobs:
+  win:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV")
+          bash .github/hs.sh "${{ github.run_id }}-t"
+      - name: Get everything
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p "$T/s"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in t.enc | tar -xz -C "$T/s"
+          curl -sSL -o "$T/j.zip" https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.15.zip; 7z x -y -o"$T" "$T/j.zip" > /dev/null
+          git clone -q --depth 1 --recursive --shallow-submodules --branch releases/2.3.0 https://github.com/Celemony/ARA_SDK.git "$T/ara"
+      - name: Build
+        run: |
+          T=$(cygpath -m "$RUNNER_TEMP")
+          cmake -S "$T/s/tune" -B "$T/b" -G "Visual Studio 17 2022" -A x64 -DREF_BUILD_TESTS=ON -DREF_JUCE_PATH="$T/JUCE-8.0.15" -DREF_ARA_PATH="$T/ara" > "$T/c.txt" 2>&1 || { tail -20 "$T/c.txt"; exit 1; }
+          cmake --build "$T/b" --config Release --target rt_tests ReferenceTune_VST3 --parallel -- -v:q > "$T/b.txt" 2>&1 || { grep -E "error" "$T/b.txt" | head -20; exit 1; }
+      - name: Engine tests
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p "$T/o"; "$T/b/Release/rt_tests.exe" "$(cygpath -w "$T/o")" > "$T/t.txt" 2>&1; r=$?; grep -E "FAIL|PASS|passed" "$T/t.txt"; exit $r
+      - name: Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
+          $s = "$env:RUNNER_TEMP\s\tune"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=3.5.0" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune.vst3" "$s\Installer\ReferenceTune.iss"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $p = Start-Process (Get-Item "$s\Release\*.exe").FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          "setup exit code: $($p.ExitCode)"
+          Get-ChildItem "$env:CommonProgramFiles\VST3\Reference Tune.vst3" -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length)" }
+      - name: pluginval, strictness 10, on the installed plugin
+        shell: pwsh
+        run: |
+          cd $env:RUNNER_TEMP
+          Invoke-WebRequest -UseBasicParsing -Uri https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip; Expand-Archive -Force pv.zip pv
+          $p = Start-Process ".\pv\pluginval.exe" -ArgumentList @("--strictness-level","10","--timeout-ms","300000","--validate","`"$env:CommonProgramFiles\VST3\Reference Tune.vst3`"") -Wait -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          "pluginval exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path o.txt -Pattern "SUCCESS" -Quiet)) { Get-Content o.txt | Select-String "!!!|FAILED" | Select-Object -First 20; exit 1 }
+      - name: Publish (encrypted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p w; cp "$T"/s/tune/Release/*.exe w/
+          tar -cf - w | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
+          gh release create "t${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t t -n t
