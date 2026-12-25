@@ -38,17 +38,21 @@ jobs:
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
           $s = "$env:RUNNER_TEMP\s\tune"
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=3.5.0" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune.vst3" "$s\Installer\ReferenceTune.iss"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=3.5.0" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune 2.vst3" "$s\Installer\ReferenceTune.iss"
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $o = "$env:CommonProgramFiles\VST3\Reference Tune.vst3", "$env:CommonProgramFiles\VST3\Reference\Reference Tune.vst3"
+          $o | ForEach-Object { New-Item -ItemType Directory -Force "$_\Contents" | Out-Null; "old" | Set-Content "$_\Contents\old.txt" }
           $p = Start-Process (Get-Item "$s\Release\*.exe").FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
           "setup exit code: $($p.ExitCode)"
-          Get-ChildItem "$env:CommonProgramFiles\VST3\Reference Tune.vst3" -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length)" }
+          $o | ForEach-Object { "old Tune still there: $(Test-Path $_)" }
+          if (($o | Where-Object { Test-Path $_ }).Count) { exit 1 }
+          Get-ChildItem "$env:CommonProgramFiles\VST3\Reference Tune 2.vst3" -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length)" }
       - name: pluginval, strictness 10, on the installed plugin
         shell: pwsh
         run: |
           cd $env:RUNNER_TEMP
           Invoke-WebRequest -UseBasicParsing -Uri https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip; Expand-Archive -Force pv.zip pv
-          $p = Start-Process ".\pv\pluginval.exe" -ArgumentList @("--strictness-level","10","--timeout-ms","300000","--validate","`"$env:CommonProgramFiles\VST3\Reference Tune.vst3`"") -Wait -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $p = Start-Process ".\pv\pluginval.exe" -ArgumentList @("--strictness-level","10","--timeout-ms","300000","--validate","`"$env:CommonProgramFiles\VST3\Reference Tune 2.vst3`"") -Wait -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           "pluginval exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0 -or -not (Select-String -Path o.txt -Pattern "SUCCESS" -Quiet)) { Get-Content o.txt | Select-String "!!!|FAILED" | Select-Object -First 20; exit 1 }
       - name: Publish (encrypted)
@@ -59,3 +63,4 @@ jobs:
           tar -cf - w | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
           gh release create "t${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t t -n t
 # 2
+# 3
