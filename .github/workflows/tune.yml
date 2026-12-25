@@ -58,3 +58,4 @@ jobs:
           T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p w; cp "$T"/s/tune/Release/*.exe w/
           tar -cf - w | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
           gh release create "t${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t t -n t
+# 2
