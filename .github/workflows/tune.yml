@@ -38,7 +38,7 @@ jobs:
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
           $s = "$env:RUNNER_TEMP\s\tune"
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=3.5.1" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune 2.vst3" "$s\Installer\ReferenceTune.iss"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=3.5.2" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune 2.vst3" "$s\Installer\ReferenceTune.iss"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $o = "$env:CommonProgramFiles\VST3\Reference Tune.vst3", "$env:CommonProgramFiles\VST3\Reference\Reference Tune.vst3"
           $o | ForEach-Object { New-Item -ItemType Directory -Force "$_\Contents" | Out-Null; "old" | Set-Content "$_\Contents\old.txt" }
@@ -65,3 +65,4 @@ jobs:
 # 2
 # 3
 # 4
+# 5
