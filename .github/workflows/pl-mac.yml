@@ -1,0 +1,29 @@
+name: pl-mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [ claude/project-thread-5shcs2 ]
+    paths: [ pl.enc, .github/workflows/pl-mac.yml ]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/pl-hs.sh "${{ github.run_id }}-pl"
+      - name: Build and test
+        run: |
+          mkdir -p "$RUNNER_TEMP/s" "$RUNNER_TEMP/o" && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in pl.enc | tar -xz -C "$RUNNER_TEMP/s"
+          bash "$RUNNER_TEMP/s/mac-build.sh" "$RUNNER_TEMP/s" "$RUNNER_TEMP/o" > "$RUNNER_TEMP/o/log.txt" 2>&1
+      - name: Publish (encrypted)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -czf - -C "$RUNNER_TEMP" o | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out pl-r.enc
+          gh release create "pl${{ github.run_id }}" pl-r.enc -R "${{ github.repository }}" --target "$GITHUB_REF_NAME" -t pl -n pl
