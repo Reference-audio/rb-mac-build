@@ -21,7 +21,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/s" "$RUNNER_TEMP/o" && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in pl.enc | tar -xz -C "$RUNNER_TEMP/s"
           bash "$RUNNER_TEMP/s/mac-build.sh" "$RUNNER_TEMP/s" "$RUNNER_TEMP/o" > "$RUNNER_TEMP/o/log.txt" 2>&1
       - name: Publish (encrypted)
-        if: always()
+        if: always() && env.K
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
