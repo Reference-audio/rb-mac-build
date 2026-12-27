@@ -8,14 +8,18 @@ permissions:
   contents: write
 jobs:
   mac:
-    runs-on: macos-15
-    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-15, macos-15-intel ]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Key
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/pl-hs.sh "${{ github.run_id }}-pl"
+        run: bash .github/pl-hs.sh "${{ github.run_id }}-${{ matrix.os }}"
       - name: Build and test
         run: |
           mkdir -p "$RUNNER_TEMP/s" "$RUNNER_TEMP/o" && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in pl.enc | tar -xz -C "$RUNNER_TEMP/s"
@@ -26,4 +30,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tar -czf - -C "$RUNNER_TEMP" o | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out pl-r.enc
-          gh release create "pl${{ github.run_id }}" pl-r.enc -R "${{ github.repository }}" --target "$GITHUB_REF_NAME" -t pl -n pl
+          gh release create "pl${{ github.run_id }}-${{ matrix.os }}" pl-r.enc -R "${{ github.repository }}" --target "$GITHUB_REF_NAME" -t pl -n pl
