@@ -33,17 +33,27 @@ jobs:
       - name: Engine tests
         run: |
           T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p "$T/o"; "$T/b/Release/rt_tests.exe" "$(cygpath -w "$T/o")" > "$T/t.txt" 2>&1; r=$?; grep -E "FAIL|PASS|passed" "$T/t.txt"; exit $r
+      - name: The earlier build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p "$T/old"; gh release download t52032092639 -p r.enc -D "$T/old" -R "${{ github.repository }}"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in "$T/old/r.enc" | tar -x -C "$T/old"
       - name: Setup
         shell: pwsh
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
           $s = "$env:RUNNER_TEMP\s\tune"
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=3.6.0" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune 2.vst3" "$s\Installer\ReferenceTune.iss"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=2.0.0" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune 2.vst3" "$s\Installer\ReferenceTune.iss"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $o = "$env:CommonProgramFiles\VST3\Reference Tune.vst3", "$env:CommonProgramFiles\VST3\Reference\Reference Tune.vst3"
           $o | ForEach-Object { New-Item -ItemType Directory -Force "$_\Contents" | Out-Null; "old" | Set-Content "$_\Contents\old.txt" }
+          Start-Process (Get-Item "$env:RUNNER_TEMP\old\w\*.exe").FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $d = Get-ChildItem "$env:CommonProgramFiles\VST3\Reference Tune 2.vst3" -Recurse -Filter "Reference Tune 2.vst3" -File; "before: $($d.VersionInfo.FileVersion)"
           $p = Start-Process (Get-Item "$s\Release\*.exe").FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
           "setup exit code: $($p.ExitCode)"
+          $d = Get-ChildItem "$env:CommonProgramFiles\VST3\Reference Tune 2.vst3" -Recurse -Filter "Reference Tune 2.vst3" -File; "after: $($d.VersionInfo.FileVersion)"
+          if (-not "$($d.VersionInfo.FileVersion)".StartsWith("2.0.0")) { exit 1 }
           $o | ForEach-Object { "old Tune still there: $(Test-Path $_)" }
           if (($o | Where-Object { Test-Path $_ }).Count) { exit 1 }
           Get-ChildItem "$env:CommonProgramFiles\VST3\Reference Tune 2.vst3" -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length)" }
@@ -86,13 +96,19 @@ jobs:
         run: |
           T="$RUNNER_TEMP"; mkdir -p "$T/o"; B=$(find "$T/s/tune/build" -name rt_tests -type f -perm -u+x | head -1); "$B" "$T/o" > "$T/t.txt" 2>&1; r=$?; grep -E "FAIL|PASS|passed" "$T/t.txt"; exit $r
       - name: Setup
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/s/tune"; bash Installer/mac/build-pkg.sh > "$RUNNER_TEMP/p.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/p.txt"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/old"; gh release download m52032092639 -p r.enc -D "$RUNNER_TEMP/old" -R "${{ github.repository }}"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in "$RUNNER_TEMP/old/r.enc" | tar -x -C "$RUNNER_TEMP/old"
+          sudo installer -pkg "$RUNNER_TEMP/old/w/Reference-Tune-2-Mac.pkg" -target / | tail -1
+          echo "before: $(plutil -extract CFBundleShortVersionString raw "/Library/Audio/Plug-Ins/VST3/Reference Tune 2.vst3/Contents/Info.plist")"
           sudo mkdir -p "/Library/Audio/Plug-Ins/VST3/Reference Tune.vst3/Contents"
           sudo installer -pkg Release/Reference-Tune-2-Mac.pkg -target / | tail -1
           test ! -e "/Library/Audio/Plug-Ins/VST3/Reference Tune.vst3" && echo "old Tune gone"
           for f in "/Library/Audio/Plug-Ins/VST3/Reference Tune 2.vst3" "/Library/Audio/Plug-Ins/Components/Reference Tune 2.component"; do
-            codesign --verify --deep "$f"; lipo -archs "$f/Contents/MacOS/Reference Tune 2"; plutil -extract CFBundleShortVersionString raw "$f/Contents/Info.plist"
+            codesign --verify --deep "$f"; lipo -archs "$f/Contents/MacOS/Reference Tune 2"; V=$(plutil -extract CFBundleShortVersionString raw "$f/Contents/Info.plist"); echo "after: $V"; [ "$V" = 2.0.0 ]
           done
       - name: pluginval and auval on the installed plugin
         run: |
@@ -118,3 +134,4 @@ jobs:
 # 5
 # 6
 # 7
+# 8
