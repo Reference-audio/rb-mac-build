@@ -44,7 +44,7 @@ jobs:
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
           $s = "$env:RUNNER_TEMP\s\tune"
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=2.0.3" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune 2.vst3" "$s\Installer\ReferenceTune.iss"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=2.0.4" "/DPluginDir=$env:RUNNER_TEMP\b\ReferenceTune_artefacts\Release\VST3\Reference Tune 2.vst3" "$s\Installer\ReferenceTune.iss"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $o = "$env:CommonProgramFiles\VST3\Reference Tune.vst3", "$env:CommonProgramFiles\VST3\Reference\Reference Tune.vst3"
           $o | ForEach-Object { New-Item -ItemType Directory -Force "$_\Contents" | Out-Null; "old" | Set-Content "$_\Contents\old.txt" }
@@ -53,7 +53,7 @@ jobs:
           $p = Start-Process (Get-Item "$s\Release\*.exe").FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
           "setup exit code: $($p.ExitCode)"
           $d = Get-ChildItem "$env:CommonProgramFiles\VST3\Reference Tune 2.vst3" -Recurse -Filter "Reference Tune 2.vst3" -File; "after: $($d.VersionInfo.FileVersion)"
-          if (-not "$($d.VersionInfo.FileVersion)".StartsWith("2.0.3")) { exit 1 }
+          if (-not "$($d.VersionInfo.FileVersion)".StartsWith("2.0.4")) { exit 1 }
           $o | ForEach-Object { "old Tune still there: $(Test-Path $_)" }
           if (($o | Where-Object { Test-Path $_ }).Count) { exit 1 }
           Get-ChildItem "$env:CommonProgramFiles\VST3\Reference Tune 2.vst3" -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length)" }
@@ -108,7 +108,7 @@ jobs:
           sudo installer -pkg Release/Reference-Tune-2-Mac.pkg -target / | tail -1
           test ! -e "/Library/Audio/Plug-Ins/VST3/Reference Tune.vst3" && echo "old Tune gone"
           for f in "/Library/Audio/Plug-Ins/VST3/Reference Tune 2.vst3" "/Library/Audio/Plug-Ins/Components/Reference Tune 2.component"; do
-            codesign --verify --deep "$f"; lipo -archs "$f/Contents/MacOS/Reference Tune 2"; V=$(plutil -extract CFBundleShortVersionString raw "$f/Contents/Info.plist"); echo "after: $V"; [ "$V" = 2.0.3 ]
+            codesign --verify --deep "$f"; lipo -archs "$f/Contents/MacOS/Reference Tune 2"; V=$(plutil -extract CFBundleShortVersionString raw "$f/Contents/Info.plist"); echo "after: $V"; [ "$V" = 2.0.4 ]
           done
       - name: pluginval and auval on the installed plugin
         run: |
@@ -138,3 +138,4 @@ jobs:
 # 9
 # 10
 # 11
+# 12
