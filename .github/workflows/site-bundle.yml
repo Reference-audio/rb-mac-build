@@ -1,0 +1,245 @@
+# Reference Plugin Bundle for the website: 24 plugins + the Reference account app, one setup for Windows and one for Mac.
+# Source is locked; the key is handed over once per job.
+name: Site bundle
+
+on:
+  push:
+    branches: [ 'claude/project-thread-3t2dc0' ]
+    paths: [ 'sb.enc.part*', '.github/workflows/site-bundle.yml', '.github/hs-sb.sh' ]
+permissions:
+  contents: write
+
+jobs:
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-2022, macos-15 ]
+        folder: [ ambience2, backvocal, balance, bass, choir, compressor, delay, eq, guitarmix, kickmix, master,
+                  mixavisor, multiband, rider, silk, space, tape, tune, vocal, kick2, persianloop, tuneone ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key and source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
+          bash .github/hs-sb.sh "${{ github.run_id }}-sb-p${{ runner.os }}-${{ matrix.folder }}"
+      - name: Unlock source
+        shell: bash
+        run: cat sb.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz
+      - name: JUCE and ARA
+        shell: bash
+        run: |
+          D="$GITHUB_WORKSPACE/deps"; mkdir -p "$D"
+          JV=$(grep -E "^${{ matrix.folder }}[[:space:]]" bundle-site/plugins.txt | awk '{print $3}')
+          for V in 8.0.15 8.0.4 $JV; do
+            [ -d "$D/JUCE-$V" ] || git clone -q --depth 1 --branch "$V" https://github.com/juce-framework/JUCE.git "$D/JUCE-$V"
+          done
+          if [ "${{ matrix.folder }}" = tune ]; then
+            git clone -q --depth 1 --recursive --shallow-submodules --branch releases/2.3.0 https://github.com/Celemony/ARA_SDK.git "$D/ARA_SDK"
+          fi
+      - name: Ninja (Mac)
+        if: runner.os == 'macOS'
+        run: brew install ninja || true
+      - name: Build
+        shell: bash
+        env:
+          DEPS: ${{ github.workspace }}/deps
+        run: |
+          set -o pipefail
+          if bash bundle-site/ci/build-one.sh "${{ matrix.folder }}" "$GITHUB_WORKSPACE/out" > build.log 2>&1; then echo built; ls -R out | grep -E "\.vst3$|\.component$|Scanner"; else grep -E "error|Error|FAILED" build.log | grep -v "^ " | head -30 | cut -c1-200; exit 1; fi
+      - name: Lock log
+        if: failure()
+        shell: bash
+        run: openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -in build.log -out log.enc
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: log-${{ runner.os }}-${{ matrix.folder }}
+          path: log.enc
+      - name: Lock
+        shell: bash
+        run: tar -czf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out o.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}-plugin-${{ matrix.folder }}
+          path: o.enc
+          retention-days: 2
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-2022, macos-15 ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key and source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
+          bash .github/hs-sb.sh "${{ github.run_id }}-sb-a${{ runner.os }}"
+      - name: Unlock source
+        shell: bash
+        run: cat sb.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz
+      - name: Build the Reference app
+        shell: bash
+        run: |
+          git clone -q --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git "$GITHUB_WORKSPACE/JUCE"
+          mkdir -p out
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install ninja || true
+            cmake -S bundle-site/app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DREF_JUCE_PATH="$GITHUB_WORKSPACE/JUCE"
+            cmake --build build
+            cp -R build/ReferenceAccount_artefacts/Release/Reference.app out/
+            codesign --force --deep --sign - out/Reference.app
+            lipo -archs out/Reference.app/Contents/MacOS/Reference
+          else
+            cmake -S bundle-site/app -B build -G "Visual Studio 17 2022" -A x64 -DREF_JUCE_PATH="$GITHUB_WORKSPACE/JUCE"
+            cmake --build build --config Release -- /m
+            cp build/ReferenceAccount_artefacts/Release/Reference.exe out/
+          fi
+          ls -la out
+      - name: Lock
+        shell: bash
+        run: tar -czf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out o.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}-app
+          path: o.enc
+          retention-days: 2
+
+  windows-setup:
+    needs: [ plugin, app ]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key and source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
+          bash .github/hs-sb.sh "${{ github.run_id }}-sb-w"
+      - name: Unlock source
+        shell: bash
+        run: cat sb.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Windows-*
+          path: arts
+      - name: Unlock builds
+        shell: bash
+        run: |
+          mkdir -p plugs stage/App
+          for d in arts/Windows-plugin-*; do t=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in "$d/o.enc" | tar -xz -C "$t"; cp -R "$t"/out/. plugs/; done
+          t=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in arts/Windows-app/o.enc | tar -xz -C "$t"; cp -R "$t"/out/. stage/App/
+          ls plugs plugs/VST3 stage/App
+      - name: Stage and make the setup
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force stage\VST3, stage\Manuals, setup | Out-Null
+          Copy-Item plugs\VST3\* stage\VST3\ -Recurse -Force
+          Copy-Item bundle-site\manuals\*.pdf stage\Manuals\
+          $n = (Get-ChildItem stage\VST3 -Directory -Filter *.vst3).Count
+          Write-Host "plugins: $n"; Get-ChildItem stage\VST3 -Directory | ForEach-Object { $_.Name }
+          if ($n -ne 24) { throw "expected 24 plugins, got $n" }
+          $bad = Get-ChildItem stage -Recurse | Where-Object { $_.Name -match "LicenseMaker|license_test|\.pdb$|\.lib$|Bank Builder" }
+          if ($bad) { $bad | ForEach-Object { $_.FullName }; throw "files that must not be in the setup" }
+          choco install innosetup -y --no-progress | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DStage=$PWD\stage" "/DOutDir=$PWD\setup" "/DArt=$PWD\bundle-site\installer\art" bundle-site\installer\windows\ReferenceBundle.iss
+          if ($LASTEXITCODE -ne 0) { throw "setup failed" }
+      - name: Test - install like a customer
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem setup\*.exe)[0].FullName
+          Start-Process $exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $n = (Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Directory -Filter *.vst3).Count
+          Write-Host "installed plugins: $n"
+          if ($n -ne 24) { throw "expected 24 installed plugins" }
+          if (-not (Test-Path "$env:ProgramFiles\Reference\Reference.exe")) { throw "the app is missing" }
+          $m = (Get-ChildItem "$env:PUBLIC\Documents\Reference\Manuals\*.pdf").Count
+          Write-Host "guides: $m"
+          if ($m -lt 46) { throw "guides missing" }
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip -DestinationPath pv
+          foreach ($p in "Reference Tape","Reference EQ 2","Reference Kick 2") {
+            & .\pv\pluginval.exe --strictness-level 5 --skip-gui-tests --timeout-ms 180000 --validate "$env:CommonProgramFiles\VST3\Reference\$p.vst3"
+            if ($LASTEXITCODE -ne 0) { throw "pluginval failed: $p" }
+          }
+      - name: Publish (locked)
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls setup
+          tar -cf - setup | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
+          gh release create "sw${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t sw -n sw
+
+  mac-pkg:
+    needs: [ plugin, app ]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key and source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
+          bash .github/hs-sb.sh "${{ github.run_id }}-sb-m"
+      - name: Unlock source
+        shell: bash
+        run: cat sb.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macOS-*
+          path: arts
+      - name: Unlock builds
+        run: |
+          mkdir -p stage/App
+          for d in arts/macOS-plugin-*; do t=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in "$d/o.enc" | tar -xz -C "$t"; cp -R "$t"/out/. stage/; done
+          t=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in arts/macOS-app/o.enc | tar -xz -C "$t"; cp -R "$t"/out/. stage/App/
+          ls stage stage/VST3 stage/Components stage/App
+      - name: Make the pkg
+        run: |
+          mkdir -p stage/Manuals && cp bundle-site/manuals/*.pdf stage/Manuals/
+          chmod -R u+rwX,go+rX stage
+          find stage -path "*/Contents/MacOS/*" -type f -exec chmod +x {} \;
+          find stage -name AvisorRackScanner -type f -exec chmod +x {} \;
+          chmod +x stage/App/Reference.app/Contents/MacOS/Reference
+          V=$(ls -d stage/VST3/*.vst3 | wc -l); C=$(ls -d stage/Components/*.component | wc -l); echo "VST3 $V AU $C"
+          [ "$V" -eq 24 ] && [ "$C" -eq 24 ]
+          if find stage | grep -E "LicenseMaker|license_test|Bank Builder"; then echo "files that must not be in the pkg"; exit 1; fi
+          bash bundle-site/installer/mac/build-pkg.sh "$PWD/stage" "$PWD/setup" "$PWD/bundle-site/installer/art"
+      - name: Test - install like a customer, Apple's AU check
+        run: |
+          sudo installer -pkg setup/*.pkg -target /
+          ls "/Library/Audio/Plug-Ins/VST3/Reference" "/Library/Audio/Plug-Ins/Components" /Applications/Reference.app
+          for P in /Library/Audio/Plug-Ins/VST3/Reference/*.vst3; do
+            N=$(basename "$P" .vst3); B="$P/Contents/MacOS/$N"
+            lipo -archs "$B" | grep -q arm64; lipo -archs "$B" | grep -q x86_64
+            codesign --verify --deep "$P"
+          done
+          killall -9 AudioComponentRegistrar >/dev/null 2>&1 || true; sleep 5
+          auval -a | grep -E "Mycm|Rfnc|Rfrn" | tee aus.txt
+          fails=0
+          while read -r T S M rest; do
+            if ! auval -v "$T" "$S" "$M" > au.log 2>&1; then echo "AU FAILED: $T $S $M"; tail -20 au.log; fails=$((fails+1)); else echo "AU ok: $T $S $M $rest"; fi
+          done < <(awk '{print $1, $2, $3, $0}' aus.txt)
+          [ "$fails" -eq 0 ]
+      - name: Publish (locked)
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls setup
+          tar -cf - setup | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
+          gh release create "sm${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t sm -n sm
