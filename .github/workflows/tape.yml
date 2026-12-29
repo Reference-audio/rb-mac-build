@@ -53,14 +53,6 @@ jobs:
           Expand-Archive pv.zip pv
           .\pv\pluginval.exe --strictness-level 10 --skip-gui-tests --timeout-ms 120000 --validate "$d" | Select-Object -Last 15
           "pluginval exit $LASTEXITCODE"
-      - name: Speed old and new
-        shell: pwsh
-        run: |
-          foreach ($v in "old","new") {
-            cmake -S s/bench/$v -B bb/$v -G "Visual Studio 17 2022" -A x64 | Out-Null
-            cmake --build bb/$v --config Release -- -v:q | Out-Null
-          }
-          foreach ($v in "old","new","old","new") { "== $v"; & bb\$v\Release\b.exe s\Resources\ir s\bench\n.f32 | Select-String "^(48000|96000) 4" | Out-String }
       - name: Publish (encrypted)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,3 +60,22 @@ jobs:
           mkdir -p w && cp s/Release/*.exe w/
           tar -cf - w | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
           gh release create "tw${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t tw -n tw
+  speed:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV")
+          bash .github/hs.sh "${{ github.run_id }}-em"
+      - name: Speed old and new
+        run: |
+          mkdir -p s && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in tape.enc | tar -xz -C s
+          for v in old new; do cmake -S s/bench/$v -B bb/$v -G "Visual Studio 17 2022" -A x64 | tail -2; cmake --build bb/$v --config Release -- -v:q | tail -8; done
+          for v in old new old new; do echo "== $v"; ./bb/$v/Release/b.exe s/Resources/ir s/bench/n.f32 | grep -E "^(48000|96000) 4"; done
