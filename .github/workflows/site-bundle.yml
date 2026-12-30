@@ -5,7 +5,7 @@ name: Site bundle
 on:
   push:
     branches: [ 'claude/project-thread-3t2dc0' ]
-    paths: [ 'sb.enc.part*', '.github/workflows/site-bundle.yml', '.github/hs-sb.sh' ]
+    paths: [ 'sb.enc.part*', 'fix.enc', '.github/workflows/site-bundle.yml', '.github/hs-sb.sh' ]
 permissions:
   contents: write
 env:
@@ -31,7 +31,7 @@ jobs:
           bash .github/hs-sb.sh "${{ github.run_id }}-sc-p${{ runner.os }}-${{ matrix.folder }}"
       - name: Unlock source
         shell: bash
-        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in fix.enc | tar -xz
       - name: JUCE and ARA
         shell: bash
         run: |
@@ -89,7 +89,7 @@ jobs:
           bash .github/hs-sb.sh "${{ github.run_id }}-sc-a${{ runner.os }}"
       - name: Unlock source
         shell: bash
-        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in fix.enc | tar -xz
       - name: Build the Reference app
         shell: bash
         run: |
@@ -131,7 +131,7 @@ jobs:
           bash .github/hs-sb.sh "${{ github.run_id }}-sc-w"
       - name: Unlock source
         shell: bash
-        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in fix.enc | tar -xz
       - uses: actions/download-artifact@v4
         with:
           pattern: Windows-*
@@ -199,7 +199,7 @@ jobs:
           bash .github/hs-sb.sh "${{ github.run_id }}-sc-m"
       - name: Unlock source
         shell: bash
-        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in fix.enc | tar -xz
       - uses: actions/download-artifact@v4
         with:
           pattern: macOS-*
