@@ -8,6 +8,9 @@ on:
     paths: [ 'sb.enc.part*', '.github/workflows/site-bundle.yml', '.github/hs-sb.sh' ]
 permissions:
   contents: write
+env:
+  MSYS2_ENV_CONV_EXCL: K
+  MSYS_NO_PATHCONV: 1
 
 jobs:
   plugin:
