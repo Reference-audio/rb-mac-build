@@ -1,0 +1,49 @@
+name: sb-verify
+on:
+  push:
+    branches: [ 'claude/project-thread-3t2dc0' ]
+    paths: [ '.github/workflows/sb-verify.yml' ]
+permissions:
+  contents: write
+env:
+  MSYS2_ENV_CONV_EXCL: K
+jobs:
+  win:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - name: Key
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV")
+          bash .github/hs-sb.sh "${{ github.run_id }}-sc-v"
+      - name: Get the setup
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download sw52654276920 -R "${{ github.repository }}" -p r.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in r.enc | tar -xf -
+          ls setup
+      - name: Install and check every plugin
+        shell: pwsh
+        run: |
+          $p = Start-Process (Get-ChildItem setup\*.exe)[0].FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          "setup exit: $($p.ExitCode)"
+          "licensemaker files: " + (Get-ChildItem "$env:CommonProgramFiles\VST3","$env:ProgramFiles","$env:PUBLIC\Documents" -Recurse -Filter *LicenseMaker* -ErrorAction SilentlyContinue).Count
+          "debug files: " + (Get-ChildItem "$env:CommonProgramFiles\VST3\Reference","$env:ProgramFiles\Reference" -Recurse -Include *.pdb,*.ilk,*.lib,*.exp,*.cpp,*.h -ErrorAction SilentlyContinue).Count
+          Get-ChildItem "$env:ProgramFiles\Reference" | ForEach-Object { $_.Name }
+          curl.exe -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          Expand-Archive pv.zip pv
+          $fails = 0
+          foreach ($d in Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Directory -Filter *.vst3) {
+            $r = Start-Process .\pv\pluginval.exe -ArgumentList "--strictness-level","5","--skip-gui-tests","--timeout-ms","180000","--output-dir","pvlogs","--validate","`"$($d.FullName)`"" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "pv-$($d.BaseName).txt"
+            "$($d.BaseName): exit $($r.ExitCode)"
+            if ($r.ExitCode -ne 0) { $fails++; Get-Content "pv-$($d.BaseName).txt" | Select-String -Pattern "FAILED|!!!" | Select-Object -First 5 }
+          }
+          "pluginval failures: $fails"
