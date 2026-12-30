@@ -29,7 +29,7 @@ jobs:
           bash .github/hs-sb.sh "${{ github.run_id }}-sb-p${{ runner.os }}-${{ matrix.folder }}"
       - name: Unlock source
         shell: bash
-        run: cat sb.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
       - name: JUCE and ARA
         shell: bash
         run: |
@@ -86,7 +86,7 @@ jobs:
           bash .github/hs-sb.sh "${{ github.run_id }}-sb-a${{ runner.os }}"
       - name: Unlock source
         shell: bash
-        run: cat sb.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
       - name: Build the Reference app
         shell: bash
         run: |
@@ -128,7 +128,7 @@ jobs:
           bash .github/hs-sb.sh "${{ github.run_id }}-sb-w"
       - name: Unlock source
         shell: bash
-        run: cat sb.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
       - uses: actions/download-artifact@v4
         with:
           pattern: Windows-*
@@ -197,7 +197,7 @@ jobs:
           bash .github/hs-sb.sh "${{ github.run_id }}-sb-m"
       - name: Unlock source
         shell: bash
-        run: cat sb.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -xz
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
       - uses: actions/download-artifact@v4
         with:
           pattern: macOS-*
