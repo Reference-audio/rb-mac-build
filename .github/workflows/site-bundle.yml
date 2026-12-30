@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
-          bash .github/hs-sb.sh "${{ github.run_id }}-sb-p${{ runner.os }}-${{ matrix.folder }}"
+          bash .github/hs-sb.sh "${{ github.run_id }}-sc-p${{ runner.os }}-${{ matrix.folder }}"
       - name: Unlock source
         shell: bash
         run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
@@ -83,7 +83,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
-          bash .github/hs-sb.sh "${{ github.run_id }}-sb-a${{ runner.os }}"
+          bash .github/hs-sb.sh "${{ github.run_id }}-sc-a${{ runner.os }}"
       - name: Unlock source
         shell: bash
         run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
@@ -125,7 +125,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
-          bash .github/hs-sb.sh "${{ github.run_id }}-sb-w"
+          bash .github/hs-sb.sh "${{ github.run_id }}-sc-w"
       - name: Unlock source
         shell: bash
         run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
@@ -194,7 +194,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
-          bash .github/hs-sb.sh "${{ github.run_id }}-sb-m"
+          bash .github/hs-sb.sh "${{ github.run_id }}-sc-m"
       - name: Unlock source
         shell: bash
         run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
