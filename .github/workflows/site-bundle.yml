@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ windows-2022, macos-15 ]
+        os: [ windows-2022 ]
         folder: [ ambience2, backvocal, balance, bass, choir, compressor, delay, eq, guitarmix, kickmix, master,
                   mixavisor, multiband, rider, silk, space, tape, tune, vocal, kick2, persianloop, tuneone ]
     runs-on: ${{ matrix.os }}
@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ windows-2022, macos-15 ]
+        os: [ windows-2022 ]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -183,6 +183,7 @@ jobs:
           gh release create "sw${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t sw -n sw
 
   mac-pkg:
+    if: false
     needs: [ plugin, app ]
     runs-on: macos-15
     steps:
