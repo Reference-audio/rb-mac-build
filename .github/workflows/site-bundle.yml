@@ -52,6 +52,7 @@ jobs:
           DEPS: ${{ github.workspace }}/deps
         run: |
           set -o pipefail
+          sed -i.bak 's# -- /m# --parallel#' bundle-site/ci/build-one.sh
           if bash bundle-site/ci/build-one.sh "${{ matrix.folder }}" "$GITHUB_WORKSPACE/out" > build.log 2>&1; then echo built; ls -R out | grep -E "\.vst3$|\.component$|Scanner"; else grep -E "error|Error|FAILED" build.log | grep -v "^ " | head -30 | cut -c1-200; exit 1; fi
       - name: Lock log
         if: failure()
@@ -103,7 +104,7 @@ jobs:
             lipo -archs out/Reference.app/Contents/MacOS/Reference
           else
             cmake -S bundle-site/app -B build -G "Visual Studio 17 2022" -A x64 -DREF_JUCE_PATH="$GITHUB_WORKSPACE/JUCE"
-            cmake --build build --config Release -- /m
+            cmake --build build --config Release --parallel
             cp build/ReferenceAccount_artefacts/Release/Reference.exe out/
           fi
           ls -la out
