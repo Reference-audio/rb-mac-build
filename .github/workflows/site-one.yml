@@ -1,0 +1,72 @@
+# Reference Plugin Bundle for the website: 25 plugins + the Reference account app, one setup for Windows and one for Mac.
+# Source is locked; the key is handed over once per job.
+name: Site one
+
+on:
+  push:
+    branches: [ 'claude/project-thread-3t2dc0' ]
+    paths: [ 'pl.enc', '.github/workflows/site-one.yml' ]
+permissions:
+  contents: write
+env:
+  MSYS2_ENV_CONV_EXCL: K
+
+jobs:
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-2022, macos-15 ]
+        folder: [ persianloop ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key and source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
+          bash .github/hs-sb.sh "${{ github.run_id }}-sc-p${{ runner.os }}-${{ matrix.folder }}"
+      - name: Unlock source
+        shell: bash
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in pl.enc | tar -xz
+      - name: JUCE and ARA
+        shell: bash
+        run: |
+          D="$GITHUB_WORKSPACE/deps"; mkdir -p "$D"
+          JV=$(grep -E "^${{ matrix.folder }}[[:space:]]" bundle-site/plugins.txt | awk '{print $3}')
+          for V in 8.0.15 8.0.4 $JV; do
+            [ -d "$D/JUCE-$V" ] || git clone -q --depth 1 --branch "$V" https://github.com/juce-framework/JUCE.git "$D/JUCE-$V"
+          done
+          if [ "${{ matrix.folder }}" = tune ]; then
+            git clone -q --depth 1 --recursive --shallow-submodules --branch releases/2.3.0 https://github.com/Celemony/ARA_SDK.git "$D/ARA_SDK"
+          fi
+      - name: Ninja (Mac)
+        if: runner.os == 'macOS'
+        run: brew install ninja || true
+      - name: Build
+        shell: bash
+        env:
+          DEPS: ${{ github.workspace }}/deps
+        run: |
+          set -o pipefail
+          sed -i.bak 's# -- /m# --parallel#' bundle-site/ci/build-one.sh
+          if bash bundle-site/ci/build-one.sh "${{ matrix.folder }}" "$GITHUB_WORKSPACE/out" > build.log 2>&1; then echo built; ls -R out | grep -E "\.vst3$|\.component$|Scanner"; else grep -E "error|Error|FAILED" build.log | grep -v "^ " | head -30 | cut -c1-200; exit 1; fi
+      - name: Lock log
+        if: failure()
+        shell: bash
+        run: openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -in build.log -out log.enc
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: log-${{ runner.os }}-${{ matrix.folder }}
+          path: log.enc
+      - name: Lock
+        shell: bash
+        run: tar -czf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out o.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}-plugin-${{ matrix.folder }}
+          path: o.enc
+          retention-days: 14
