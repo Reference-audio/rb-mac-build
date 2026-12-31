@@ -1,0 +1,115 @@
+# Makes the two setups from the plugins that "Site bundle" built (run FROM), with the banks when they are here, and tests them.
+name: Site setup win
+
+on:
+  push:
+    branches: [ 'claude/project-thread-3t2dc0' ]
+    paths: [ '.github/workflows/site-setup-win.yml' ]
+permissions:
+  contents: write
+  actions: read
+env:
+  MSYS2_ENV_CONV_EXCL: K
+  FROM: '53026391660'
+  FROM2: '53027856341'
+
+jobs:
+  windows-setup:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key and source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
+          bash .github/hs-sb.sh "${{ github.run_id }}-sc-w"
+      - name: Unlock source
+        shell: bash
+        run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Windows-*
+          path: arts
+          run-id: ${{ env.FROM }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-plugin-persianloop
+          path: arts2
+          run-id: ${{ env.FROM2 }}
+          github-token: ${{ github.token }}
+      - name: The newer Persian Loop
+        shell: bash
+        run: mkdir -p arts/Windows-plugin-persianloop && cp arts2/o.enc arts/Windows-plugin-persianloop/o.enc
+      - name: Unlock builds
+        shell: bash
+        run: |
+          mkdir -p plugs stage/App
+          for d in arts/Windows-plugin-*; do t=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in "$d/o.enc" | tar -xz -C "$t"; cp -R "$t"/out/. plugs/; done
+          t=$(mktemp -d); openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in arts/Windows-app/o.enc | tar -xz -C "$t"; cp -R "$t"/out/. stage/App/
+          ls plugs plugs/VST3 stage/App
+          if ls banks.enc.part* >/dev/null 2>&1; then
+            cat banks.enc.part* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K | tar -x -C stage
+            find stage/Banks -type f | wc -l
+          fi
+      - name: Stage and make the setup
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force stage\VST3, stage\Manuals, setup | Out-Null
+          Copy-Item plugs\VST3\* stage\VST3\ -Recurse -Force
+          Copy-Item bundle-site\manuals\*.pdf stage\Manuals\
+          $n = (Get-ChildItem stage\VST3 -Directory -Filter *.vst3).Count
+          Write-Host "plugins: $n"; Get-ChildItem stage\VST3 -Directory | ForEach-Object { $_.Name }
+          if ($n -ne 25) { throw "expected 25 plugins, got $n" }
+          $bad = Get-ChildItem stage -Recurse | Where-Object { $_.Name -match "LicenseMaker|license_test|\.pdb$|\.lib$|Bank ?Builder|Guitar Maker|window-test" }
+          if ($bad) { $bad | ForEach-Object { $_.FullName }; throw "files that must not be in the setup" }
+          choco install innosetup -y --no-progress | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DStage=$PWD\stage" "/DOutDir=$PWD\setup" "/DArt=$PWD\bundle-site\installer\art" bundle-site\installer\windows\ReferenceBundle.iss
+          if ($LASTEXITCODE -ne 0) { throw "setup failed" }
+      - name: Test - install like a customer
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem setup\*.exe)[0].FullName
+          Start-Process $exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $n = (Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Directory -Filter *.vst3).Count
+          Write-Host "installed plugins: $n"
+          if ($n -ne 25) { throw "expected 25 installed plugins" }
+          if (-not (Test-Path "$env:ProgramFiles\Reference\Reference.exe")) { throw "the app is missing" }
+          $m = (Get-ChildItem "$env:PUBLIC\Documents\Reference\Manuals\*.pdf").Count
+          Write-Host "guides: $m"
+          Write-Host "banks:" (Get-ChildItem "$([Environment]::GetFolderPath('MyDocuments'))\Reference\Midnight Guitar\Banks\*","$env:ProgramData\Reference\Persian Loop\Banks\*" -ErrorAction SilentlyContinue).Count
+          if ($m -lt 48) { throw "guides missing" }
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip -DestinationPath pv
+          $all = Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Directory -Filter *.vst3
+          $bad = @()
+          foreach ($v in $all) {
+            $p = Start-Process .\pv\pluginval.exe -ArgumentList "--strictness-level","5","--skip-gui-tests","--timeout-ms","180000","--validate","`"$($v.FullName)`"" -RedirectStandardOutput pv.log -Wait -PassThru
+            Write-Host "pluginval $($v.BaseName): $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { $bad += $v.BaseName; Get-Content pv.log -Tail 15 }
+          }
+          if ($bad) { throw "pluginval failed: $bad" }
+      - name: Test - open and close every plugin window
+        shell: pwsh
+        run: |
+          $bad = @()
+          foreach ($v in Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Directory -Filter *.vst3) {
+            $dll = "$($v.FullName)\Contents\x86_64-win\$($v.Name)"
+            $p = Start-Process bundle-site\ci\window-test.exe -ArgumentList "`"$dll`"","4","1200","1" -RedirectStandardOutput w.log -PassThru
+            if (-not $p.WaitForExit(120000)) { $p.Kill() }
+            $done = Select-String -Path w.log -Pattern "^DONE" -Quiet
+            Write-Host "window $($v.BaseName): $(if ($done) { 'ok' } else { 'FAILED' })"
+            if (-not $done) { $bad += $v.BaseName; Get-Content w.log }
+          }
+          if ($bad) { throw "window test failed: $bad" }
+      - name: Publish (locked)
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls setup
+          tar -cf - setup | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
+          gh release create "sw${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t sw -n sw
