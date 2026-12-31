@@ -1,0 +1,31 @@
+name: pl-win
+on:
+  push:
+    branches: [ claude/project-thread-5shcs2 ]
+    paths: [ pl-w.enc, .github/workflows/pl-win.yml ]
+permissions:
+  contents: write
+defaults:
+  run:
+    shell: bash
+jobs:
+  win:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: export RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"; bash .github/pl-hs.sh "${{ github.run_id }}-win"
+      - name: Test
+        run: |
+          T="$(cygpath -u "$RUNNER_TEMP")"; mkdir -p "$T/s" "$T/o" && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in pl-w.enc | tar -xz -C "$T/s"
+          bash "$T/s/win-test.sh" "$T/s" "$T/o" > "$T/o/log.txt" 2>&1
+      - name: Publish (encrypted)
+        if: always() && env.K
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T="$(cygpath -u "$RUNNER_TEMP")"; tar -czf - -C "$T" o | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out pl-r.enc
+          gh release create "pl${{ github.run_id }}-win" pl-r.enc -R "${{ github.repository }}" --target "$GITHUB_REF_NAME" -t pl -n pl
