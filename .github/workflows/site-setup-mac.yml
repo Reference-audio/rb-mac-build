@@ -15,7 +15,11 @@ env:
 
 jobs:
   mac-pkg:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-14, macos-15, macos-26 ]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Key and source
@@ -24,7 +28,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$RUNNER_OS" = Windows ]; then export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV"); fi
-          bash .github/hs-sb.sh "${{ github.run_id }}-sc-m"
+          bash .github/hs-sb.sh "${{ github.run_id }}-sc-m-${{ matrix.os }}"
       - name: Unlock source
         shell: bash
         run: cat sb.enc.part* > sb.enc && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in sb.enc | tar -xz && rm sb.enc
@@ -89,4 +93,4 @@ jobs:
         run: |
           ls setup
           tar -cf - setup | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
-          gh release create "sm${{ github.run_id }}" r.enc -R "${{ github.repository }}" -t sm -n sm
+          gh release create "sm${{ github.run_id }}-${{ matrix.os }}" r.enc -R "${{ github.repository }}" -t sm -n sm
