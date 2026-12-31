@@ -67,6 +67,12 @@ jobs:
           V=$(ls -d stage/VST3/*.vst3 | wc -l); C=$(ls -d stage/Components/*.component | wc -l); echo "VST3 $V AU $C"
           [ "$V" -eq 25 ] && [ "$C" -eq 25 ]
           if find stage | grep -E "LicenseMaker|license_test|Bank ?Builder|Guitar Maker"; then echo "files that must not be in the pkg"; exit 1; fi
+          du -sm stage
+          for P in stage/VST3/*.vst3 stage/Components/*.component; do
+            for B in "$P/Contents/MacOS/"*; do strip -x "$B"; done
+            codesign --force --deep --sign - "$P"
+          done
+          du -sm stage
           bash bundle-site/installer/mac/build-pkg.sh "$PWD/stage" "$PWD/setup" "$PWD/bundle-site/installer/art"
       - name: Test - install like a customer, Apple's AU check
         run: |
@@ -91,6 +97,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls setup
+          ls -la setup
           tar -cf - setup | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out r.enc
           gh release create "sm${{ github.run_id }}-${{ matrix.os }}" r.enc -R "${{ github.repository }}" -t sm -n sm
