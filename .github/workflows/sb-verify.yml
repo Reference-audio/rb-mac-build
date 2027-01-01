@@ -10,7 +10,7 @@ env:
 jobs:
   win:
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,28 +22,29 @@ jobs:
         run: |
           export RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP") GITHUB_ENV=$(cygpath -u "$GITHUB_ENV")
           bash .github/hs-sb.sh "${{ github.run_id }}-sc-v"
-      - name: Get the setup
+      - name: Get the old and the new setup
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download sw52654276920 -R "${{ github.repository }}" -p r.enc
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in r.enc | tar -xf -
-          ls setup
-      - name: Install and check every plugin
+          for t in sw52654276920 sw53028629168; do
+            gh release download $t -R "${{ github.repository }}" -p r.enc -D $t
+            (cd $t; openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K -in r.enc | tar -xf -; sha256sum setup/*.exe)
+          done
+      - name: Old setup, then the new one over it, like a customer
         shell: pwsh
         run: |
-          $p = Start-Process (Get-ChildItem setup\*.exe)[0].FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
-          "setup exit: $($p.ExitCode)"
-          "licensemaker files: " + (Get-ChildItem "$env:CommonProgramFiles\VST3","$env:ProgramFiles","$env:PUBLIC\Documents" -Recurse -Filter *LicenseMaker* -ErrorAction SilentlyContinue).Count
-          "debug files: " + (Get-ChildItem "$env:CommonProgramFiles\VST3\Reference","$env:ProgramFiles\Reference" -Recurse -Include *.pdb,*.ilk,*.lib,*.exp,*.cpp,*.h -ErrorAction SilentlyContinue).Count
-          Get-ChildItem "$env:ProgramFiles\Reference" | ForEach-Object { $_.Name }
-          curl.exe -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
-          Expand-Archive pv.zip pv
-          $fails = 0
-          foreach ($d in Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Directory -Filter *.vst3) {
-            $r = Start-Process .\pv\pluginval.exe -ArgumentList "--strictness-level","5","--skip-gui-tests","--timeout-ms","180000","--output-dir","pvlogs","--validate","`"$($d.FullName)`"" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "pv-$($d.BaseName).txt"
-            "$($d.BaseName): exit $($r.ExitCode)"
-            if ($r.ExitCode -ne 0) { $fails++; Get-Content "pv-$($d.BaseName).txt" | Select-String -Pattern "FAILED|!!!" | Select-Object -First 5 }
+          function Setup($t) { $p = Start-Process (Get-ChildItem $t\setup\*.exe)[0].FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru; "== $t setup exit: $($p.ExitCode)" }
+          function Names { Get-ChildItem "$env:CommonProgramFiles\VST3\Reference" -Directory | ForEach-Object { $d = Get-Item "$($_.FullName)\Contents\x86_64-win\$($_.Name)"; "$($_.BaseName) $($d.VersionInfo.FileVersion)" } }
+          function Win($dir, $fail) {
+            $dll = "$($dir.FullName)\Contents\x86_64-win\$($dir.Name)"
+            $p = Start-Process .github\window-test2.exe -ArgumentList "`"$dll`"","4","900","1","$fail" -RedirectStandardOutput w.log -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill() }
+            $last = (Get-Content w.log | Where-Object { $_ -match "displays|HANG|DONE|failed waits" }) -join " | "
+            "window mode$fail $($dir.BaseName): $last"
           }
-          "pluginval failures: $fails"
+          $root = "$env:CommonProgramFiles\VST3\Reference"
+          Setup sw52654276920; "plugins: $((Names).Count)"; Names | Select-String "Persian|Midnight"
+          foreach ($n in "Persian Loop","Reference Tape","Reference Kick 2","Reference Tune One") { Win (Get-Item "$root\$n.vst3") 0; Win (Get-Item "$root\$n.vst3") 1 }
+          Setup sw53028629168; "plugins: $((Names).Count)"; Names
+          foreach ($d in Get-ChildItem $root -Directory -Filter *.vst3) { Win $d 1 }
